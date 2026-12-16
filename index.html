@@ -1,0 +1,206 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peta Kepadatan Penduduk Kota Yogyakarta</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+}
+header {
+    background: #173e65;
+    color: white;
+    text-align: center;
+    padding: 18px;
+}
+#map {
+    height: 78vh;
+    width: 100%;
+}
+.info {
+    padding: 12px;
+    background: white;
+}
+.legend {
+    background: white;
+    padding: 12px;
+    line-height: 23px;
+    border-radius: 6px;
+    box-shadow: 0 1px 5px #777;
+}
+.legend i {
+    display: inline-block;
+    width: 18px;
+    height: 15px;
+    margin-right: 7px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h2>PETA KEPADATAN PENDUDUK</h2>
+<h3>KOTA YOGYAKARTA</h3>
+<p>Berdasarkan Batas Wilayah Kecamatan Tahun 2024</p>
+</header>
+
+<div id="map"></div>
+
+<div class="info">
+<b>Keterangan:</b>
+Klik kecamatan untuk melihat nama wilayah dan kepadatan penduduk.
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+// 1. MEMBUAT PETA
+var map = L.map('map').setView([-7.797, 110.369], 12);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+
+// 2. DATA KEPADATAN PENDUDUK BPS 2024
+var densityData = {
+    "mantrijeron": 13246,
+    "kraton": 15509,
+    "mergangsan": 13799,
+    "umbulharjo": 8672,
+    "kotagede": 11932,
+    "gondokusuman": 10841,
+    "danurejan": 19027,
+    "pakualaman": 16381,
+    "gondomanan": 12774,
+    "ngampilan": 21327,
+    "wirobrajan": 15968,
+    "gedongtengen": 19429,
+    "jetis": 15702,
+    "tegalrejo": 12661
+};
+
+// 3. NORMALISASI NAMA
+function normalisasi(nama) {
+    return String(nama || "")
+        .toLowerCase()
+        .replace(/kemantren|kecamatan/g, "")
+        .trim();
+}
+
+// 4. WARNA KEPADATAN
+function getColor(d) {
+    return d > 20000 ? '#800026' :
+           d > 18000 ? '#BD0026' :
+           d > 16000 ? '#E31A1C' :
+           d > 14000 ? '#FC4E2A' :
+           d > 12000 ? '#FD8D3C' :
+           d > 10000 ? '#FEB24C' :
+           d > 8000  ? '#FED976' :
+                       '#FFEDA0';
+}
+
+// 5. STYLE WILAYAH
+function style(feature) {
+    var nama = normalisasi(feature.properties.wadmkc);
+    var d = densityData[nama];
+
+    return {
+        fillColor: d ? getColor(d) : '#bdbdbd',
+        weight: 1.5,
+        opacity: 1,
+        color: '#333333',
+        fillOpacity: 0.8
+    };
+}
+
+// 6. INFORMASI KECAMATAN
+function onEachFeature(feature, layer) {
+    var p = feature.properties;
+    var nama = p.wadmkc || "Tidak diketahui";
+    var d = densityData[normalisasi(nama)];
+
+    layer.bindPopup(`
+        <h3>Kecamatan ${nama}</h3>
+        <b>Kota:</b> Yogyakarta<br>
+        <b>Kepadatan penduduk:</b><br>
+        ${d ? d.toLocaleString('id-ID') + ' jiwa/km²' : 'Data tidak tersedia'}
+        <br><br>
+        <b>Sumber:</b> BPS Kota Yogyakarta 2024
+    `);
+
+    layer.bindTooltip(nama);
+}
+
+// 7. MENGAMBIL BATAS WILAYAH DARI BIG
+var url =
+'https://geoservices.big.go.id/rbi/rest/services/BATASWILAYAH/BATAS_WILAYAH/MapServer/14/query?' +
+'where=' + encodeURIComponent("wadmkk='Yogyakarta'") +
+'&outFields=*' +
+'&returnGeometry=true' +
+'&outSR=4326' +
+'&f=geojson';
+
+fetch(url)
+.then(response => {
+    if (!response.ok) throw new Error("Gagal mengambil data BIG");
+    return response.json();
+})
+.then(data => {
+
+    console.log("Data GeoJSON:", data);
+
+    if (!data.features || data.features.length === 0) {
+        throw new Error("Batas kecamatan tidak ditemukan. Periksa filter nama kota pada layanan BIG.");
+    }
+
+    var wilayah = L.geoJSON(data, {
+        style: style,
+        onEachFeature: onEachFeature
+    }).addTo(map);
+
+    map.fitBounds(wilayah.getBounds());
+
+    console.log("Jumlah fitur ditemukan:", data.features.length);
+
+})
+.catch(error => {
+    console.error(error);
+    alert("Data batas kecamatan gagal dimuat. Periksa koneksi dan filter layanan BIG.");
+});
+
+// 8. LEGENDA
+var legend = L.control({position: 'bottomright'});
+
+legend.onAdd = function() {
+    var div = L.DomUtil.create('div', 'legend');
+
+    var grades = [0, 8000, 10000, 12000, 14000, 16000, 18000, 20000];
+
+    div.innerHTML = '<b>Kepadatan Penduduk</b><br>';
+
+    for (var i = 0; i < grades.length; i++) {
+        div.innerHTML +=
+        '<i style="background:' + getColor(grades[i] + 1) + '"></i>' +
+        grades[i].toLocaleString('id-ID') + '+<br>';
+    }
+
+    div.innerHTML +=
+    '<i style="background:#bdbdbd"></i>Data kosong';
+
+    return div;
+};
+
+legend.addTo(map);
+
+</script>
+</body>
+</html>
